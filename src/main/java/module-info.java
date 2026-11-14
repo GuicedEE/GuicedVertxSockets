@@ -11,6 +11,7 @@ import com.guicedee.vertx.web.spi.*;
 import com.guicedee.vertx.websockets.*;
 
 module com.guicedee.vertx.sockets {
+    requires com.guicedee.jsonrepresentation;
 
     exports com.guicedee.vertx.websockets;
 
