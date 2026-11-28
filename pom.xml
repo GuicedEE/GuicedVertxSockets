@@ -22,9 +22,9 @@
         </license>
     </licenses>
     <scm>
-        <url>https://github.com/GuicedEE/WebSockets</url>
-        <connection>scm:git:https://github.com/GuicedEE/WebSockets.git</connection>
-        <developerConnection>scm:git:https://github.com/GuicedEE/WebSockets.git</developerConnection>
+        <url>https://github.com/GuicedEE/GuicedVertxSockets</url>
+        <connection>scm:git:https://github.com/GuicedEE/GuicedVertxSockets.git</connection>
+        <developerConnection>scm:git:https://github.com/GuicedEE/GuicedVertxSockets.git</developerConnection>
     </scm>
     <developers>
         <developer>
