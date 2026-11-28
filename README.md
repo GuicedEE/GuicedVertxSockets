@@ -1,7 +1,7 @@
 # GuicedEE WebSockets
 
 [![Build](https://github.com/GuicedEE/GuicedVertxSockets/actions/workflows/build.yml/badge.svg)](https://github.com/GuicedEE/GuicedVertxSockets/actions/workflows/build.yml)
-[![Maven Central](https://img.shields.io/maven-central/v/com.guicedee/websockets)](https://central.sonatype.com/artifact/com.guicedee/websockets)
+[![Maven Central](https://img.shields.io/maven-central/v/guiced.net/websockets)](https://central.sonatype.com/artifact/guiced.net/websockets)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ![Java 25+](https://img.shields.io/badge/Java-25%2B-green)
@@ -17,7 +17,7 @@ Built on [Vert.x](https://vertx.io/) · [Google Guice](https://github.com/google
 
 ```xml
 <dependency>
-  <groupId>com.guicedee</groupId>
+  <groupId>guiced.net</groupId>
   <artifactId>websockets</artifactId>
 </dependency>
 ```
@@ -26,7 +26,7 @@ Built on [Vert.x](https://vertx.io/) · [Google Guice](https://github.com/google
 <summary>Gradle (Kotlin DSL)</summary>
 
 ```kotlin
-implementation("com.guicedee:websockets:2.4.1")
+implementation("guiced.net:websockets:2.6.0")
 ```
 </details>
 
