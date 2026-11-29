@@ -26,7 +26,7 @@ Built on [Vert.x](https://vertx.io/) · [Google Guice](https://github.com/google
 <summary>Gradle (Kotlin DSL)</summary>
 
 ```kotlin
-implementation("guiced.net:websockets:2.6.0")
+implementation("guiced.net:websockets:2.7.0-SNAPSHOT")
 ```
 </details>
 
