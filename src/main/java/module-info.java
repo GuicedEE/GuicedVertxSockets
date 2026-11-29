@@ -18,18 +18,24 @@ module com.guicedee.vertx.sockets {
     uses IWebSocketMessageReceiver;
     uses IOnCallScopeEnter;
     uses IOnCallScopeExit;
+
     requires transitive com.guicedee.vertx.web;
     requires static org.jspecify;
-
     requires static lombok;
 
-    provides IGuicePostStartup with VertxSocketHttpWebSocketConfigurator;
-    provides VertxHttpServerConfigurator with VertxSocketHttpWebSocketConfigurator;
-    provides IGuiceModule with VertxWebSocketsModule;
-    provides VertxHttpServerOptionsConfigurator with VertxSocketHttpWebSocketConfigurator;
+    provides IGuicePostStartup with
+            VertxSocketHttpWebSocketConfigurator;
+    provides VertxHttpServerConfigurator with
+            VertxSocketHttpWebSocketConfigurator;
+    provides IGuiceModule with
+            VertxWebSocketsModule;
+    provides VertxHttpServerOptionsConfigurator with
+            VertxSocketHttpWebSocketConfigurator;
 
-    opens com.guicedee.vertx.websockets.implementations to com.google.guice;
-    opens com.guicedee.vertx.websockets to com.google.guice;
+    opens com.guicedee.vertx.websockets.implementations to
+            com.google.guice;
+    opens com.guicedee.vertx.websockets to
+            com.google.guice;
 
     uses GuicedWebSocketOnAddToGroup;
     uses GuicedWebSocketOnRemoveFromGroup;

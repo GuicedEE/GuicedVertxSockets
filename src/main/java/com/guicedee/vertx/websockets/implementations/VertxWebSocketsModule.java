@@ -15,26 +15,25 @@ import io.vertx.core.http.ServerWebSocket;
 
 /**
  * Dependency injection module for WebSocket services.
- * 
+ *
  * Configures DI bindings for WebSocket-related classes and provides
  * multibinder extension points for SPI handlers.
  */
-public class VertxWebSocketsModule extends AbstractModule implements IGuiceModule<VertxWebSocketsModule>
-{
+public class VertxWebSocketsModule extends AbstractModule implements IGuiceModule<VertxWebSocketsModule> {
     @Override
-    protected void configure()
-    {
+    protected void configure() {
         // Bind ServerWebSocket instance from CallScope properties
-        bind(ServerWebSocket.class).toProvider(() -> (ServerWebSocket) IGuiceContext.get(CallScopeProperties.class)
-                                                                                    .getProperties()
-                                                                                    .get("ServerWebSocket"))
-                                   .in(CallScope.class);
-        
+        bind(ServerWebSocket.class)
+                .toProvider(() -> (ServerWebSocket) IGuiceContext.get(CallScopeProperties.class)
+                        .getProperties()
+                        .get("ServerWebSocket"))
+                .in(CallScope.class);
+
         // Bind IGuicedWebSocket to GuicedWebSocket implementation
         bind(IGuicedWebSocket.class).to(GuicedWebSocket.class);
-        
+
         // Provide extension points for WebSocket SPI handlers
-        // Applications can add handlers via: Multibinder<GuicedWebSocketOnAddToGroup> addBinder = 
+        // Applications can add handlers via: Multibinder<GuicedWebSocketOnAddToGroup> addBinder =
         //   Multibinder.newSetBinder(binder(), GuicedWebSocketOnAddToGroup.class);
         // and register implementations
         Multibinder.newSetBinder(binder(), GuicedWebSocketOnAddToGroup.class);
