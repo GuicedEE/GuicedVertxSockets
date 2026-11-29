@@ -83,7 +83,7 @@ erDiagram
 - **GROUP_CONSUMER**: EventBus consumer registered per group by `configureGroupListener`; writes messages to all sockets in `groupSockets[group]`.
 - **MESSAGE_FRAME**: Deserialized by Jackson into `WebSocketMessageReceiver`; `action` drives handler lookup.
 - **HANDLER_REGISTRY**: Backed by `IGuicedWebSocket.getMessagesListeners()`; populated by host code, not by ServiceLoader.
-- **SPI_HOOK**: Implementations discovered via `ServiceLoader` and GuicedEE `loaderToSet`; may short-circuit default group operations.
+- **SPI_HOOK**: Implementations discovered via `ServiceLoader` and Guiced `loaderToSet`; may short-circuit default group operations.
 - **BROADCAST**: Represents a publish to a group; delivered through EventBus consumer to each `ServerWebSocket`.
 
 ## Runtime Constraints

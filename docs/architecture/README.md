@@ -1,6 +1,6 @@
-# Architecture Documentation — GuicedEE Websockets
+# Architecture Documentation — Guiced Websockets
 
-This directory holds the docs-as-code architecture set for the GuicedEE Websockets library. All diagrams mirror current code and follow the C4 model plus flow/ERD views.
+This directory holds the docs-as-code architecture set for the Guiced Websockets library. All diagrams mirror current code and follow the C4 model plus flow/ERD views.
 
 ## Diagram Index
 
@@ -25,7 +25,7 @@ This directory holds the docs-as-code architecture set for the GuicedEE Websocke
 | Area | Dependency | Notes |
 |------|------------|-------|
 | Runtime | Vert.x 5 (`HttpServer`, `ServerWebSocket`, `EventBus`) | Non-blocking event loop; EventBus for group fan-out |
-| DI/Scopes | GuicedEE Core/Web/Client | `CallScoper`, `CallScopeProperties`, `IGuiceContext` |
+| DI/Scopes | Guiced Core/Web/Client | `CallScoper`, `CallScopeProperties`, `IGuiceContext` |
 | Serialization | Jackson `ObjectMapper` | Singleton; decodes JSON to `WebSocketMessageReceiver` |
 | Config | `WebSocketServerOptions` | Compression, frame/chunk size, max group size validation |
 | SPI | `GuicedWebSocketOn*`, `IWebSocketMessageReceiver` | ServiceLoader + DI multibinders; user-provided implementations |

@@ -30,7 +30,7 @@ import static com.guicedee.client.scopes.CallScopeSource.WebSocket;
 import static com.guicedee.client.services.websocket.IGuicedWebSocket.EveryoneGroup;
 
 /**
- * Configures Vert.x HTTP server WebSocket handling for GuicedEE.
+ * Configures Vert.x HTTP server WebSocket handling for Guiced.
  *
  * <p>Registers the WebSocket handler, initializes group event-bus consumers,
  * and applies {@link WebSocketServerOptions} to the server options.</p>

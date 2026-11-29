@@ -1,4 +1,4 @@
-name: GuicedEE Websockets
+name: Guiced Websockets
 on:
   workflow_dispatch:
     inputs:

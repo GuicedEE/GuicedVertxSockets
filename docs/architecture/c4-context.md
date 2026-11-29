@@ -1,14 +1,14 @@
-# C4 Context Diagram — GuicedEE Websockets
+# C4 Context Diagram — Guiced Websockets
 
 **Level 1: System Context**
 
-Context of the GuicedEE Websockets library inside a GuicedEE host application. Aligned to current source (`GuicedWebSocket`, `VertxSocketHttpWebSocketConfigurator`, `WebSocketServerOptions`).
+Context of the Guiced Websockets library inside a Guiced host application. Aligned to current source (`GuicedWebSocket`, `VertxSocketHttpWebSocketConfigurator`, `WebSocketServerOptions`).
 
 ```mermaid
 graph TB
     WEB["Web Clients<br/>(Browsers, Mobile, Devices)"]
-    SYSTEM["GuicedEE Websockets<br/>[Java 25 / Vert.x 5]<br/>com.guicedee.vertx.websockets"]
-    DI["GuicedEE Core/Web/Client<br/>[DI, Scopes, SPI]"]
+    SYSTEM["Guiced Websockets<br/>[Java 25 / Vert.x 5]<br/>com.guicedee.vertx.websockets"]
+    DI["Guiced Core/Web/Client<br/>[DI, Scopes, SPI]"]
     VERTX["Vert.x Runtime<br/>[HttpServer, EventBus]"]
     APP["Host Application Modules<br/>(SPI handlers, business logic)"]
     EXTERNAL["External Services<br/>(Auth, DB, APIs)"]
@@ -34,8 +34,8 @@ graph TB
 | Actor / System | Responsibility |
 |----------------|----------------|
 | **Web Clients** | Initiate WebSocket upgrades and exchange JSON frames |
-| **GuicedEE Websockets** | Owns connection lifecycle, group membership, message dispatch, and broadcasting |
-| **GuicedEE (DI/Scopes)** | Provides injector, `CallScoper`, `CallScopeProperties`, and SPI discovery |
+| **Guiced Websockets** | Owns connection lifecycle, group membership, message dispatch, and broadcasting |
+| **Guiced (DI/Scopes)** | Provides injector, `CallScoper`, `CallScopeProperties`, and SPI discovery |
 | **Vert.x Runtime** | Supplies `HttpServer`, `ServerWebSocket`, worker executors, and EventBus |
 | **Host Application Modules** | Supply `IWebSocketMessageReceiver` handlers and optional group hooks (`GuicedWebSocketOn*`) |
 | **External Services** | Called from handlers for persistence, auth, and integrations |
@@ -61,7 +61,7 @@ graph TB
 
 - Protocol: WebSocket (RFC 6455) over HTTP/HTTPS
 - Runtime: Java 25 LTS, Vert.x 5.x (non-blocking)
-- DI/Scopes: GuicedEE Core/Web/Client
+- DI/Scopes: Guiced Core/Web/Client
 - Serialization: Jackson `ObjectMapper`
 - Build: Maven; JPMS enabled
 

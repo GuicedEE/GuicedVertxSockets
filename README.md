@@ -1,4 +1,4 @@
-# GuicedEE WebSockets
+# Guiced WebSockets
 
 [![Build](https://github.com/GuicedEE/GuicedVertxSockets/actions/workflows/build.yml/badge.svg)](https://github.com/GuicedEE/GuicedVertxSockets/actions/workflows/build.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/guiced.net/websockets)](https://central.sonatype.com/artifact/guiced.net/websockets)
@@ -8,7 +8,7 @@
 ![Guice 7](https://img.shields.io/badge/Guice-7%2B-green)
 ![Vert.X 5](https://img.shields.io/badge/Vert.x-5%2B-green)
 
-Lightweight **RFC 6455 WebSocket support** for [GuicedEE](https://github.com/GuicedEE) applications using **Vert.x 5**.
+Lightweight **RFC 6455 WebSocket support** for [Guiced](https://github.com/GuicedEE) applications using **Vert.x 5**.
 Connections are call-scoped, messages are dispatched through an action-based receiver SPI, and group membership is managed via the Vert.x EventBus. Builds on top of [web](../web) for HTTP server plumbing.
 
 Built on [Vert.x](https://vertx.io/) · [Google Guice](https://github.com/google/guice) · [Mutiny](https://smallrye.io/smallrye-mutiny/) · JPMS module `com.guicedee.vertx.sockets` · Java 25+
@@ -75,7 +75,7 @@ module my.app {
 }
 ```
 
-**Step 3** — Bootstrap GuicedEE (WebSocket server starts automatically):
+**Step 3** — Bootstrap Guiced (WebSocket server starts automatically):
 
 ```java
 IGuiceContext.registerModuleForScanning.add("my.app");

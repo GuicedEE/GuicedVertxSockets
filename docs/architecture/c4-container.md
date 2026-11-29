@@ -1,8 +1,8 @@
-# C4 Container Diagram — GuicedEE Websockets
+# C4 Container Diagram — Guiced Websockets
 
 **Level 2: Container Architecture**
 
-Reflects the actual containers in the current codebase (Vert.x 5, GuicedEE DI, GuicedWebSocket flow).
+Reflects the actual containers in the current codebase (Vert.x 5, Guiced DI, GuicedWebSocket flow).
 
 ```mermaid
 graph TB
@@ -18,7 +18,7 @@ graph TB
         WORKER["Shared WorkerExecutor<br/>(websocket-worker-thread)"]
     end
 
-    subgraph "GuicedEE Websockets [Bridge Layer]"
+    subgraph "Guiced Websockets [Bridge Layer]"
         CONFIG["VertxSocketHttpWebSocketConfigurator<br/>(IGuicePostStartup)"]
         GROUPMAP["groupSockets + groupConsumers<br/>(in-memory per instance)"]
         OPTIONS["WebSocketServerOptions<br/>(DI config)"]
@@ -26,8 +26,8 @@ graph TB
         DISPATCH["GuicedWebSocket<br/>(message decode + dispatch)"]
     end
 
-    subgraph "GuicedEE DI [Scopes & SPI]"
-        INJECTOR["Guice Injector<br/>(GuicedEE Core/Web/Client)"]
+    subgraph "Guiced DI [Scopes & SPI]"
+        INJECTOR["Guice Injector<br/>(Guiced Core/Web/Client)"]
         MODULE["VertxWebSocketsModule<br/>(bindings)"]
         SPI["SPI Hooks<br/>(GuicedWebSocketOn*, IWebSocketMessageReceiver map)"]
     end
@@ -89,7 +89,7 @@ graph TB
 | **EventBus** | Broadcast channel for groups; consumers registered per group |
 | **WorkerExecutor** | Shared pool for blocking work (currently unused but configured) |
 
-### GuicedEE Websockets Bridge
+### Guiced Websockets Bridge
 | Component | Responsibility |
 |-----------|----------------|
 | **VertxSocketHttpWebSocketConfigurator** | Startup hook; registers WebSocket handler, configures options, attaches listeners and cleanup |
@@ -98,7 +98,7 @@ graph TB
 | **CallScopeProperties / CallScoper** | Propagate `RequestContextId`, bind `ServerWebSocket` into scope |
 | **GuicedWebSocket** | Decodes JSON to `WebSocketMessageReceiver`, routes to message listeners, triggers SPI fallbacks |
 
-### GuicedEE DI
+### Guiced DI
 | Component | Responsibility |
 |-----------|----------------|
 | **VertxWebSocketsModule** | Binds `ServerWebSocket` provider, `IGuicedWebSocket`, and multibinders for SPI hooks |

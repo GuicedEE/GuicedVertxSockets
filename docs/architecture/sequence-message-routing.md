@@ -60,7 +60,7 @@ deactivate Dispatch
 
 - Keep handlers non-blocking; use `vertx.executeBlocking` or `WorkerExecutor` for I/O.
 - Large groups increase iteration cost in `groupSockets`; tune `maxGroupSize` and compression.
-- ObjectMapper reuse avoids allocation churn; ensure it stays singleton via GuicedEE DI.
+- ObjectMapper reuse avoids allocation churn; ensure it stays singleton via Guiced DI.
 
 ---
 

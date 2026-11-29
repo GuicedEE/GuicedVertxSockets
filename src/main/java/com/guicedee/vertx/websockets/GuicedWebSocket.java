@@ -26,7 +26,7 @@ import java.util.concurrent.ExecutionException;
  * Call-scoped WebSocket facade that coordinates group membership, message
  * broadcasting, and inbound message dispatch.
  *
- * <p>This verticle integrates with GuicedEE SPI hooks to allow custom behavior
+ * <p>This verticle integrates with Guiced SPI hooks to allow custom behavior
  * for group lifecycle and publish operations, while falling back to the default
  * group registry when no handlers are present.</p>
  *
