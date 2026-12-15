@@ -208,6 +208,27 @@ public class WebSocketsResetTest {
         assertPreservesInterrupt(() -> socket.removeFromGroup("test-interrupt"));
     }
 
+    @Test
+    void membershipHandlersCanCompleteOrFailBeforeRegistryAccess() throws Exception {
+        start(freePort());
+        var socket = new GuicedWebSocket(IGuiceContext.get(Vertx.class), new CallScopeProperties());
+
+        assertDoesNotThrow(() -> socket.addToGroup("test-membership-handled"));
+        assertDoesNotThrow(() -> socket.removeFromGroup("test-membership-handled"));
+        assertFalse(VertxSocketHttpWebSocketConfigurator.groupSockets.containsKey("test-membership-handled"));
+
+        assertMembershipFailure("Failed to add to group: test-membership-failed",
+                () -> socket.addToGroup("test-membership-failed"));
+        assertMembershipFailure("Failed to remove from group: test-membership-failed",
+                () -> socket.removeFromGroup("test-membership-failed"));
+    }
+
+    private static void assertMembershipFailure(String message, Executable operation) {
+        var failure = assertThrows(WebSocketException.class, operation);
+        assertEquals(message, failure.getMessage());
+        assertEquals("membership handler failed", failure.getCause().getCause().getMessage());
+    }
+
     private static void assertPreservesInterrupt(Executable operation) {
         Thread.currentThread().interrupt();
         try {
@@ -240,6 +261,48 @@ public class WebSocketsResetTest {
         } finally {
             handledConsumer.unregister();
             fallbackConsumer.unregister();
+        }
+    }
+
+    @Test
+    void publishHandlerFailuresAreWrappedAndInterruptIsPreserved() throws Exception {
+        start(freePort());
+        var socket = new GuicedWebSocket(IGuiceContext.get(Vertx.class), new CallScopeProperties());
+
+        var failure = assertThrows(WebSocketException.class,
+                () -> socket.broadcastMessage("test-publish-failed", "message"));
+        assertEquals("Failed to broadcast to test-publish-failed", failure.getMessage());
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
+        assertEquals("publisher failed", failure.getCause().getMessage());
+
+        assertPreservesInterrupt(() -> socket.broadcastMessage("test-publish-interrupted", "message"));
+    }
+
+    @Test
+    void scopedBroadcastsUseTheEventBusAndDispatchSetsTheContextId() throws Exception {
+        start(freePort());
+        var vertx = IGuiceContext.get(Vertx.class);
+        var properties = new CallScopeProperties();
+        properties.getProperties().put("RequestContextId", "test-context");
+        var socket = new GuicedWebSocket(vertx, properties);
+        var direct = new CompletableFuture<String>();
+        var group = new CompletableFuture<String>();
+        var directConsumer = vertx.eventBus().<String>consumer("test-context", msg -> direct.complete(msg.body()));
+        var groupConsumer = vertx.eventBus().<String>consumer("test-handled", msg -> group.complete(msg.body()));
+        try {
+            directConsumer.completion().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            groupConsumer.completion().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            socket.broadcastMessage("direct");
+            socket.broadcastMessage("test-handled", "group");
+            assertEquals("direct", direct.get(10, TimeUnit.SECONDS));
+            assertEquals("group", group.get(10, TimeUnit.SECONDS));
+
+            var message = new WebSocketMessageReceiver<>("test-unregistered-action", Map.of());
+            assertNull(socket.receiveMessage(message).await().atMost(Duration.ofSeconds(5)));
+            assertEquals("test-context", message.getBroadcastGroup());
+        } finally {
+            directConsumer.unregister();
+            groupConsumer.unregister();
         }
     }
 
@@ -280,7 +343,13 @@ public class WebSocketsResetTest {
             GuicedWebSocketOnRemoveFromGroup<MembershipHandler> {
         @Override
         public CompletableFuture<Boolean> onAddToGroup(String group) {
-            return "test-interrupt".equals(group) ? new CompletableFuture<>() : CompletableFuture.completedFuture(null);
+            return switch (group) {
+                case "test-interrupt" -> new CompletableFuture<>();
+                case "test-membership-handled" -> CompletableFuture.completedFuture(true);
+                case "test-membership-failed" ->
+                        CompletableFuture.failedFuture(new IllegalStateException("membership handler failed"));
+                default -> CompletableFuture.completedFuture(null);
+            };
         }
 
         @Override
@@ -303,8 +372,12 @@ public class WebSocketsResetTest {
 
     public static final class SelectivePublisher implements GuicedWebSocketOnPublish<SelectivePublisher> {
         @Override
-        public boolean publish(String group, String message) {
-            return "test-handled".equals(group);
+        public boolean publish(String group, String message) throws InterruptedException {
+            return switch (group) {
+                case "test-publish-failed" -> throw new IllegalStateException("publisher failed");
+                case "test-publish-interrupted" -> throw new InterruptedException("publisher interrupted");
+                default -> "test-handled".equals(group);
+            };
         }
 
         @Override
