@@ -20,14 +20,15 @@ import io.vertx.core.http.ServerWebSocket;
 import io.vertx.ext.web.Router;
 import lombok.extern.log4j.Log4j2;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static com.guicedee.client.scopes.CallScopeSource.WebSocket;
 import static com.guicedee.client.services.websocket.IGuicedWebSocket.EveryoneGroup;
+import static com.guicedee.vertx.websockets.GuicedWebSocket.REQUEST_CONTEXT_ID;
 
 /**
  * Configures Vert.x HTTP server WebSocket handling for Guiced.
@@ -59,6 +60,7 @@ public class VertxSocketHttpWebSocketConfigurator
      *
      * @return sort order for this configurator
      */
+    @Override
     public Integer sortOrder() {
         return 55;
     }
@@ -133,7 +135,7 @@ public class VertxSocketHttpWebSocketConfigurator
      */
     @Override
     public HttpServer builder(HttpServer builder) {
-        builder.webSocketHandler((ctx) -> {
+        builder.webSocketHandler(ctx -> {
             if (vertx == null) {
                 IGuiceContext.instance().inject().injectMembers(this);
             }
@@ -142,31 +144,27 @@ public class VertxSocketHttpWebSocketConfigurator
                 callScoper.seed(Key.get(ServerWebSocket.class), ctx);
                 CallScopeProperties properties = IGuiceContext.get(CallScopeProperties.class);
                 String handlerId = ctx.textHandlerID();
-                String id = handlerId == null ? java.util.UUID.randomUUID().toString() : handlerId;
+                String id = handlerId == null ? UUID.randomUUID().toString() : handlerId;
                 socketContextIds.put(ctx, id);
                 ctx.setWriteQueueMaxSize(65536);
                 properties.setSource(WebSocket);
-                properties.getProperties().put("RequestContextId", id);
+                properties.getProperties().put(REQUEST_CONTEXT_ID, id);
 
                 configureGroupListener(vertx, EveryoneGroup, ctx);
 
                 // create my group id on connect
-                groupConsumers.put(id, new ArrayList<>());
                 groupCallScopeProperties.put(id, properties);
 
                 configureGroupListener(vertx, id, ctx);
 
                 // what happens on a message received
-                ctx.textMessageHandler((msg) -> {
-                            processMessageInContext(ctx, msg, properties)
-                                    .subscribe()
-                                    .with(v -> {}, e -> log.error("WebSocket message processing failed", e));
-                        })
-                        .exceptionHandler((e) -> {
+                ctx.textMessageHandler(msg -> processMessageInContext(ctx, msg, properties)
+                                .subscribe().with(ignored -> {}, e -> log.error("WebSocket message processing failed", e)))
+                        .exceptionHandler(e -> {
                             log.error("Exception on web handler", e);
                             removeSocket(ctx);
                         })
-                        .closeHandler((__) -> removeSocket(ctx));
+                        .closeHandler(ignored -> removeSocket(ctx));
 
                 log.debug("Client connected: " + ctx.remoteAddress() + " / " + id);
                 // add to default groups, everyone and me
@@ -188,45 +186,45 @@ public class VertxSocketHttpWebSocketConfigurator
         if (group == null || group.length() > 256) throw new IllegalArgumentException("Invalid WebSocket group");
         if (!groupSockets.containsKey(group) && groupSockets.size() >= 4096)
             throw new IllegalStateException("WebSocket group capacity reached");
-        if (!groupConsumers.containsKey(group) || groupConsumers.get(group).isEmpty()) {
-            groupConsumers.put(group, new CopyOnWriteArrayList<>());
-            groupSockets.put(group, new CopyOnWriteArrayList<>());
-            MessageConsumer<String> r = vertx.eventBus().consumer(group, message -> {
-                List<ServerWebSocket> serverWebSockets = groupSockets.get(group);
-                if (serverWebSockets == null) return;
-                for (ServerWebSocket serverWebSocket : List.copyOf(serverWebSockets)) {
-                    GuicedWebSocket.writeMessageToSocket(message.body(), serverWebSocket);
-                    // serverWebSocket.writeTextMessage((String) message.body());
+        var sockets = groupSockets.computeIfAbsent(group, ignored -> new CopyOnWriteArrayList<>());
+        var consumers = groupConsumers.computeIfAbsent(group, ignored -> new CopyOnWriteArrayList<>());
+        if (consumers.isEmpty()) {
+            MessageConsumer<String> consumer = vertx.eventBus().consumer(group, message -> {
+                var recipients = groupSockets.get(group);
+                if (recipients != null) {
+                    for (ServerWebSocket socket : List.copyOf(recipients)) {
+                        GuicedWebSocket.writeMessageToSocket(message.body(), socket);
+                    }
                 }
             });
-            groupConsumers.get(group).add(r);
+            consumers.add(consumer);
         }
-        if (!groupSockets.containsKey(group)) {
-            groupSockets.put(group, new CopyOnWriteArrayList<>());
+        if (sockets.size() >= 4096) {
+            throw new IllegalStateException("WebSocket recipient capacity reached");
         }
-        var sockets = groupSockets.get(group);
-        if (sockets.size() >= 4096) throw new IllegalStateException("WebSocket recipient capacity reached");
-        if (!sockets.contains(webSocket)) sockets.add(webSocket);
+        if (!sockets.contains(webSocket)) {
+            sockets.add(webSocket);
+        }
     }
 
-    private io.smallrye.mutiny.Uni<Void> processMessageInContext(
-            ServerWebSocket ctx, String msg, CallScopeProperties properties) {
-        return io.smallrye.mutiny.Uni.createFrom().deferred(() -> {
+    private Uni<Void> processMessageInContext(ServerWebSocket socket, String message, CallScopeProperties properties) {
+        return Uni.createFrom().deferred(() -> {
             callScoper.enter();
+            boolean cleanupAttached = false;
             try {
-                callScoper.seed(Key.get(ServerWebSocket.class), ctx);
-                CallScopeProperties props = IGuiceContext.get(CallScopeProperties.class);
-                props.setSource(properties.getSource());
-                properties.getProperties().put("ServerWebSocket", ctx);
-                props.getProperties().putAll(properties.getProperties());
+                callScoper.seed(Key.get(ServerWebSocket.class), socket);
+                CallScopeProperties messageProperties = IGuiceContext.get(CallScopeProperties.class);
+                messageProperties.setSource(properties.getSource());
+                messageProperties.getProperties().putAll(properties.getProperties());
+                messageProperties.getProperties().put("ServerWebSocket", socket);
                 GuicedWebSocket guicedWebSocket = (GuicedWebSocket) IGuiceContext.get(IGuicedWebSocket.class);
-                return guicedWebSocket.receiveMessage(msg).eventually(() -> {
+                Uni<Void> processing = guicedWebSocket.receiveMessage(message).eventually(callScoper::exit);
+                cleanupAttached = true;
+                return processing;
+            } finally {
+                if (!cleanupAttached) {
                     callScoper.exit();
-                    return io.smallrye.mutiny.Uni.createFrom().voidItem();
-                });
-            } catch (Throwable t) {
-                callScoper.exit();
-                return io.smallrye.mutiny.Uni.createFrom().failure(t);
+                }
             }
         });
     }

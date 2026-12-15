@@ -1,7 +1,6 @@
 package com.guicedee.vertx.websockets;
 
 import tools.jackson.databind.ObjectMapper;
-import com.google.common.base.Strings;
 import com.google.inject.Inject;
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.client.scopes.CallScope;
@@ -11,15 +10,16 @@ import com.guicedee.client.services.websocket.WebSocketMessageReceiver;
 import com.guicedee.client.services.websocket.GuicedWebSocketOnAddToGroup;
 import com.guicedee.client.services.websocket.GuicedWebSocketOnPublish;
 import com.guicedee.client.services.websocket.GuicedWebSocketOnRemoveFromGroup;
+import io.smallrye.mutiny.Uni;
 import io.vertx.core.AbstractVerticle;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.ServerWebSocket;
 import lombok.extern.log4j.Log4j2;
 import org.jspecify.annotations.NonNull;
-import java.util.ArrayList;
+
+import java.util.Objects;
 import java.util.ServiceLoader;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 /**
@@ -38,18 +38,22 @@ import java.util.concurrent.ExecutionException;
 @CallScope
 @Log4j2
 public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocket {
+    static final String REQUEST_CONTEXT_ID = "RequestContextId";
+
     public GuicedWebSocket() {}
 
     public GuicedWebSocket(Vertx vertx, CallScopeProperties properties) {
-        this.vertx = java.util.Objects.requireNonNull(vertx);
-        this.callScopeProperties = java.util.Objects.requireNonNull(properties);
+        this.vertx = Objects.requireNonNull(vertx);
+        this.callScopeProperties = Objects.requireNonNull(properties);
     }
 
     @Inject
     private CallScopeProperties callScopeProperties;
 
     @Inject
-    Vertx vertx;
+    void setVertx(Vertx vertx) {
+        this.vertx = vertx;
+    }
 
     /**
      * Adds this WebSocket connection to a named group.
@@ -67,22 +71,18 @@ public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocke
     @Override
     public void addToGroup(@NonNull String groupName) throws WebSocketException {
         try {
-            Set<GuicedWebSocketOnAddToGroup> onAdd =
-                    IGuiceContext.loaderToSet(ServiceLoader.load(GuicedWebSocketOnAddToGroup.class));
-            CompletableFuture<Boolean> performed = new CompletableFuture<>();
-            if (onAdd.isEmpty()) {
-                performed.complete(false);
-            } else {
-                for (var guicedWebSocketOnAddToGroup : onAdd) {
-                    performed = guicedWebSocketOnAddToGroup.onAddToGroup(groupName);
-                    if (performed.get()) break;
+            Set<? extends GuicedWebSocketOnAddToGroup<?>> handlers =
+                IGuiceContext.loaderToSet(ServiceLoader.load(GuicedWebSocketOnAddToGroup.class));
+            for (GuicedWebSocketOnAddToGroup<?> handler : handlers) {
+                if (Boolean.TRUE.equals(handler.onAddToGroup(groupName).get())) {
+                    return;
                 }
             }
-            if (!performed.get()) {
-                ServerWebSocket serverWebSocket1 = IGuiceContext.get(ServerWebSocket.class);
-                VertxSocketHttpWebSocketConfigurator.addToGroup(groupName, serverWebSocket1);
-            }
-        } catch (Exception e) {
+            VertxSocketHttpWebSocketConfigurator.addToGroup(groupName, IGuiceContext.get(ServerWebSocket.class));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new WebSocketException("Interrupted while attempting to add to group: " + groupName, e);
+        } catch (ExecutionException | RuntimeException e) {
             throw new WebSocketException("Failed to add to group: " + groupName, e);
         }
     }
@@ -103,22 +103,18 @@ public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocke
     @Override
     public void removeFromGroup(@NonNull String groupName) throws WebSocketException {
         try {
-            Set<GuicedWebSocketOnRemoveFromGroup> onRemove =
-                    IGuiceContext.loaderToSet(ServiceLoader.load(GuicedWebSocketOnRemoveFromGroup.class));
-            CompletableFuture<Boolean> performed = new CompletableFuture<>();
-            if (onRemove.isEmpty()) {
-                performed.complete(false);
-            } else {
-                for (var guicedWebSocketOnRemoveFromGroup : onRemove) {
-                    performed = guicedWebSocketOnRemoveFromGroup.onRemoveFromGroup(groupName);
-                    if (performed.get()) break;
+            Set<? extends GuicedWebSocketOnRemoveFromGroup<?>> handlers =
+                IGuiceContext.loaderToSet(ServiceLoader.load(GuicedWebSocketOnRemoveFromGroup.class));
+            for (GuicedWebSocketOnRemoveFromGroup<?> handler : handlers) {
+                if (Boolean.TRUE.equals(handler.onRemoveFromGroup(groupName).get())) {
+                    return;
                 }
             }
-            if (!performed.get()) {
-                ServerWebSocket serverWebSocket1 = IGuiceContext.get(ServerWebSocket.class);
-                VertxSocketHttpWebSocketConfigurator.removeFromGroup(groupName, serverWebSocket1);
-            }
-        } catch (Exception e) {
+            VertxSocketHttpWebSocketConfigurator.removeFromGroup(groupName, IGuiceContext.get(ServerWebSocket.class));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new WebSocketException("Interrupted while attempting to remove from group: " + groupName, e);
+        } catch (ExecutionException | RuntimeException e) {
             throw new WebSocketException("Failed to remove from group: " + groupName, e);
         }
     }
@@ -127,8 +123,7 @@ public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocke
      * Broadcasts a message to all WebSocket connections in a named group.
      *
      * <p>This method publishes the message to the group's EventBus address;
-     * all connected clients subscribed to the group receive the message.
-     * If the group does not exist, it is created implicitly.</p>
+     * all connected clients subscribed to the group receive the message.</p>
      *
      * @param groupName the group identifier (not null, e.g., "chat:lobby")
      * @param message the message payload (not null; will be text-encoded)
@@ -139,46 +134,26 @@ public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocke
      * @see #broadcastMessageSync(String, String)
      */
     public void broadcastMessage(@NonNull String groupName, @NonNull String message) throws WebSocketException {
+        String contextId = Objects.toString(callScopeProperties.getProperties().get(REQUEST_CONTEXT_ID), "");
+        if (!contextId.isEmpty() || !publishThroughHandlers(groupName, message)) {
+            vertx.eventBus().publish(groupName, message);
+        }
+    }
+
+    private boolean publishThroughHandlers(String groupName, String message) {
+        Set<? extends GuicedWebSocketOnPublish<?>> handlers =
+            IGuiceContext.loaderToSet(ServiceLoader.load(GuicedWebSocketOnPublish.class));
         try {
-            String contextId = null;
-            if (callScopeProperties.getProperties().get("RequestContextId") != null) {
-                contextId = callScopeProperties
-                        .getProperties()
-                        .get("RequestContextId")
-                        .toString();
+            for (GuicedWebSocketOnPublish<?> handler : handlers) {
+                if (handler.publish(groupName, message)) {
+                    return true;
+                }
             }
-
-            Set<GuicedWebSocketOnPublish> onRemove =
-                    IGuiceContext.loaderToSet(ServiceLoader.load(GuicedWebSocketOnPublish.class));
-            CompletableFuture<Boolean> performed = new CompletableFuture<>();
-            if (Strings.isNullOrEmpty(contextId)) {
-                if (onRemove.isEmpty()) {
-                    performed.complete(false);
-                } else
-                    for (var guicedWebSocketOnRemoveFromGroup : onRemove) {
-                        try {
-                            performed.complete(guicedWebSocketOnRemoveFromGroup.publish(groupName, message));
-                        } catch (Exception e) {
-                            throw new WebSocketException(e);
-                        }
-                        try {
-                            if (performed.get()) break;
-                        } catch (InterruptedException e) {
-                            throw new WebSocketException(e);
-                        } catch (ExecutionException e) {
-                            throw new WebSocketException(e);
-                        }
-                    }
-            } else {
-                performed.complete(false);
-            }
-            if (!performed.get()) {
-
-                vertx.eventBus().publish(groupName, message);
-            }
+            return false;
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new WebSocketException("Interrupted while broadcasting to " + groupName, e);
-        } catch (ExecutionException e) {
+        } catch (Exception e) {
             throw new WebSocketException("Failed to broadcast to " + groupName, e);
         }
     }
@@ -219,7 +194,7 @@ public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocke
                 .send(
                         callScopeProperties
                                 .getProperties()
-                                .get("RequestContextId")
+                                .get(REQUEST_CONTEXT_ID)
                                 .toString(),
                         message);
     }
@@ -253,33 +228,11 @@ public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocke
      *
      * @see #receiveMessage(WebSocketMessageReceiver)
      */
-    public io.smallrye.mutiny.Uni<Void> receiveMessage(@NonNull String message) {
-        return io.smallrye.mutiny.Uni.createFrom()
-                .item(() -> {
-                    try {
-                        return IGuiceContext.get(ObjectMapper.class).readValue(message, WebSocketMessageReceiver.class);
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    }
-                })
-                .onItem()
-                .transformToUni(messageReceived -> {
-                    String requestContextId = callScopeProperties
-                            .getProperties()
-                            .get("RequestContextId")
-                            .toString();
-                    messageReceived.setBroadcastGroup(requestContextId);
-                    if (IGuicedWebSocket.getMessagesListeners().containsKey(messageReceived.getAction())) {
-                        return IGuicedWebSocket.getMessagesListeners()
-                                .get(messageReceived.getAction())
-                                .receiveMessage(messageReceived);
-                    } else {
-                        log.warn("No web socket action registered for " + messageReceived.getAction());
-                        return io.smallrye.mutiny.Uni.createFrom().voidItem();
-                    }
-                })
-                .onFailure()
-                .invoke(e -> log.error("ERROR Message Received - Message=" + message, e))
+    public Uni<Void> receiveMessage(@NonNull String message) {
+        return Uni.createFrom()
+                .item(() -> IGuiceContext.get(ObjectMapper.class).readValue(message, WebSocketMessageReceiver.class))
+                .onItem().transformToUni(this::dispatchMessage)
+                .onFailure().invoke(e -> log.error("WebSocket message dispatch failed", e))
                 .replaceWithVoid();
     }
 
@@ -295,29 +248,19 @@ public class GuicedWebSocket extends AbstractVerticle implements IGuicedWebSocke
      *
      * @see #receiveMessage(String)
      */
-    public io.smallrye.mutiny.Uni<Void> receiveMessage(@NonNull WebSocketMessageReceiver<?> messageReceived) {
-        return io.smallrye.mutiny.Uni.createFrom()
-                .item(() -> {
-                    String requestContextId = callScopeProperties
-                            .getProperties()
-                            .get("RequestContextId")
-                            .toString();
-                    messageReceived.setBroadcastGroup(requestContextId);
-                    return messageReceived;
-                })
-                .onItem()
-                .transformToUni(msg -> {
-                    if (IGuicedWebSocket.getMessagesListeners().containsKey(msg.getAction())) {
-                        return IGuicedWebSocket.getMessagesListeners()
-                                .get(msg.getAction())
-                                .receiveMessage(msg);
-                    } else {
-                        log.warn("No web socket action registered for " + msg.getAction());
-                        return io.smallrye.mutiny.Uni.createFrom().voidItem();
-                    }
-                })
-                .onFailure()
-                .invoke(e -> log.error("ERROR Message Received - Message=" + messageReceived.toString(), e))
+    public Uni<Void> receiveMessage(@NonNull WebSocketMessageReceiver<?> messageReceived) {
+        return Uni.createFrom().deferred(() -> dispatchMessage(messageReceived))
+                .onFailure().invoke(e -> log.error("WebSocket message dispatch failed", e))
                 .replaceWithVoid();
+    }
+
+    private Uni<?> dispatchMessage(WebSocketMessageReceiver<?> message) {
+        message.setBroadcastGroup(callScopeProperties.getProperties().get(REQUEST_CONTEXT_ID).toString());
+        var receiver = IGuicedWebSocket.getMessagesListeners().get(message.getAction());
+        if (receiver != null) {
+            return receiver.receiveMessage(message);
+        }
+        log.warn("No WebSocket action registered for {}", message.getAction());
+        return Uni.createFrom().voidItem();
     }
 }

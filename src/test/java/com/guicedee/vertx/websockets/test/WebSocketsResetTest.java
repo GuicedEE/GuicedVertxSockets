@@ -1,11 +1,24 @@
 package com.guicedee.vertx.websockets.test;
 
 import com.guicedee.client.IGuiceContext;
+import com.guicedee.client.scopes.CallScopeProperties;
+import com.guicedee.client.scopes.CallScoper;
+import com.guicedee.client.services.websocket.GuicedWebSocketOnAddToGroup;
+import com.guicedee.client.services.websocket.GuicedWebSocketOnPublish;
+import com.guicedee.client.services.websocket.GuicedWebSocketOnRemoveFromGroup;
+import com.guicedee.client.services.websocket.IGuicedWebSocket;
+import com.guicedee.client.services.websocket.IWebSocketMessageReceiver;
+import com.guicedee.client.services.websocket.WebSocketMessageReceiver;
+import com.guicedee.vertx.websockets.GuicedWebSocket;
 import com.guicedee.vertx.websockets.VertxSocketHttpWebSocketConfigurator;
+import com.guicedee.vertx.websockets.WebSocketException;
+import io.smallrye.mutiny.Uni;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.ServerWebSocket;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.net.ConnectException;
 import java.net.InetAddress;
@@ -17,7 +30,9 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -31,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * destroy, the static group registries must be empty, and B's sockets must be served by B's own event bus
  * consumers rather than a consumer left on A's.
  */
-class WebSocketsResetTest {
+public class WebSocketsResetTest {
     private static final String HOST = "127.0.0.1";
     private static final String[] KEYS = {
         "HTTP_HOST", "HTTP_PORT", "HTTP_ENABLED", "HTTPS_ENABLED", "GUICEDEE_DISCOVERY_MODE"
@@ -149,5 +164,152 @@ class WebSocketsResetTest {
     void connectionsGroupsAndConsumersDoNotSurviveDestroy() throws Exception {
         var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
         for (int generation = 0; generation < 5; generation++) generation(http, "hello-" + generation);
+    }
+
+    @Test
+    void nullMembershipResultsFallBackToTheLocalRegistry() throws Exception {
+        int port = freePort();
+        start(port);
+        try (var http = HttpClient.newHttpClient()) {
+            var client = Client.connect(http, port);
+            try {
+                var groups = VertxSocketHttpWebSocketConfigurator.groupSockets;
+                awaitTrue(() -> !groups.getOrDefault("Everyone", List.of()).isEmpty(),
+                        "client joined Everyone");
+                ServerWebSocket serverSocket = groups.get("Everyone").getFirst();
+                Vertx vertx = IGuiceContext.get(Vertx.class);
+                vertx.executeBlocking(() -> {
+                    var scoper = IGuiceContext.get(CallScoper.class);
+                    scoper.enter();
+                    try {
+                        scoper.seed(ServerWebSocket.class, serverSocket);
+                        var socket = new GuicedWebSocket(vertx, new CallScopeProperties());
+                        socket.addToGroup("test-membership");
+                        assertEquals(serverSocket, groups.get("test-membership").getFirst());
+                        socket.removeFromGroup("test-membership");
+                        assertFalse(groups.containsKey("test-membership"));
+                        return null;
+                    } finally {
+                        scoper.exit();
+                    }
+                }).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            } finally {
+                client.socket.abort();
+            }
+        }
+    }
+
+    @Test
+    void interruptedMembershipHandlersPreserveTheInterruptFlag() throws Exception {
+        start(freePort());
+        var socket = new GuicedWebSocket(IGuiceContext.get(Vertx.class), new CallScopeProperties());
+
+        assertPreservesInterrupt(() -> socket.addToGroup("test-interrupt"));
+        assertPreservesInterrupt(() -> socket.removeFromGroup("test-interrupt"));
+    }
+
+    private static void assertPreservesInterrupt(Executable operation) {
+        Thread.currentThread().interrupt();
+        try {
+            var failure = assertThrows(WebSocketException.class, operation);
+            assertInstanceOf(InterruptedException.class, failure.getCause());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void laterPublishHandlerCanHandleAfterEarlierHandlerDeclines() throws Exception {
+        start(freePort());
+        var vertx = IGuiceContext.get(Vertx.class);
+        var socket = new GuicedWebSocket(vertx, new CallScopeProperties());
+        var bus = vertx.eventBus();
+        var handled = new CompletableFuture<String>();
+        var fallback = new CompletableFuture<String>();
+        var handledConsumer = bus.<String>consumer("test-handled", msg -> handled.complete(msg.body()));
+        var fallbackConsumer = bus.<String>consumer("test-fallback", msg -> fallback.complete(msg.body()));
+        try {
+            handledConsumer.completion().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            fallbackConsumer.completion().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            socket.broadcastMessage("test-handled", "original");
+            bus.publish("test-handled", "sentinel");
+            socket.broadcastMessage("test-fallback", "fallback");
+            assertEquals("sentinel", handled.get(10, TimeUnit.SECONDS));
+            assertEquals("fallback", fallback.get(10, TimeUnit.SECONDS));
+        } finally {
+            handledConsumer.unregister();
+            fallbackConsumer.unregister();
+        }
+    }
+
+    @Test
+    void messageDispatchRecoversAfterMalformedJson() throws Exception {
+        int port = freePort();
+        start(port);
+        IGuicedWebSocket.addReceiver(new EchoReceiver(), "test-echo");
+        try (var http = HttpClient.newHttpClient()) {
+            var client = Client.connect(http, port);
+            try {
+                client.socket.sendText("{", true).get(10, TimeUnit.SECONDS);
+                client.socket.sendText("{\"action\":\"test-echo\"}", true).get(10, TimeUnit.SECONDS);
+                assertEquals("test-echo", client.firstMessage.get(10, TimeUnit.SECONDS));
+            } finally {
+                client.socket.abort();
+            }
+        } finally {
+            IGuicedWebSocket.messageListeners.remove("test-echo");
+        }
+    }
+
+    private static final class EchoReceiver implements IWebSocketMessageReceiver<Void, EchoReceiver> {
+        @Override
+        public Set<String> messageNames() {
+            return Set.of("test-echo");
+        }
+
+        @Override
+        public Uni<Void> receiveMessage(WebSocketMessageReceiver<?> message) {
+            IGuiceContext.get(GuicedWebSocket.class)
+                    .broadcastMessageSync(message.getBroadcastGroup(), message.getAction());
+            return Uni.createFrom().voidItem();
+        }
+    }
+
+    public static final class MembershipHandler implements GuicedWebSocketOnAddToGroup<MembershipHandler>,
+            GuicedWebSocketOnRemoveFromGroup<MembershipHandler> {
+        @Override
+        public CompletableFuture<Boolean> onAddToGroup(String group) {
+            return "test-interrupt".equals(group) ? new CompletableFuture<>() : CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public CompletableFuture<Boolean> onRemoveFromGroup(String group) {
+            return onAddToGroup(group);
+        }
+    }
+
+    public static final class DecliningPublisher implements GuicedWebSocketOnPublish<DecliningPublisher> {
+        @Override
+        public boolean publish(String group, String message) {
+            return false;
+        }
+
+        @Override
+        public Integer sortOrder() {
+            return 1;
+        }
+    }
+
+    public static final class SelectivePublisher implements GuicedWebSocketOnPublish<SelectivePublisher> {
+        @Override
+        public boolean publish(String group, String message) {
+            return "test-handled".equals(group);
+        }
+
+        @Override
+        public Integer sortOrder() {
+            return 2;
+        }
     }
 }

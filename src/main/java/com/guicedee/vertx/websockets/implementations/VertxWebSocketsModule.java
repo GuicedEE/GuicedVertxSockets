@@ -32,10 +32,6 @@ public class VertxWebSocketsModule extends AbstractModule implements IGuiceModul
         // Bind IGuicedWebSocket to GuicedWebSocket implementation
         bind(IGuicedWebSocket.class).to(GuicedWebSocket.class);
 
-        // Provide extension points for WebSocket SPI handlers
-        // Applications can add handlers via: Multibinder<GuicedWebSocketOnAddToGroup> addBinder =
-        //   Multibinder.newSetBinder(binder(), GuicedWebSocketOnAddToGroup.class);
-        // and register implementations
         Multibinder.newSetBinder(binder(), GuicedWebSocketOnAddToGroup.class);
         Multibinder.newSetBinder(binder(), GuicedWebSocketOnRemoveFromGroup.class);
         Multibinder.newSetBinder(binder(), GuicedWebSocketOnPublish.class);
