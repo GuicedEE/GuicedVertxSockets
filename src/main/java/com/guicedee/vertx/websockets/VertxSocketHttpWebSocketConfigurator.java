@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package com.guicedee.vertx.websockets;
 
 import com.google.inject.Inject;
